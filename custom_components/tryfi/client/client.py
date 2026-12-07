@@ -147,11 +147,9 @@ class TryFiClient:
             for raw in house_bases if isinstance(house_bases, list) else []:
                 try:
                     base = Base.from_json(raw)
-                except (KeyError, TypeError) as err:
+                except (KeyError, TypeError):
                     complete = False
-                    LOGGER.warning(
-                        "Skipping a base TryFi described without an id: %r", err
-                    )
+                    LOGGER.warning("Skipping a base TryFi described without an id")
                     continue
                 listed_bases.add(base.base_id)
                 bases.append(base)
@@ -171,7 +169,7 @@ class TryFiClient:
         except NoCollar:
             # The refresh has already set aside pets without an id, so a pet
             # here can only lack a collar.
-            LOGGER.debug("Pet %s has no collar; skipping it", profile.get("name"))
+            LOGGER.debug("Skipping a pet described without a collar")
             return None
         old = previous.get(pet.pet_id)
         # Each group on its own: one failed query costs that group, carried
@@ -252,7 +250,7 @@ class TryFiClient:
     @staticmethod
     def _module(pet: Pet) -> str:
         if not pet.collar.module_id:
-            raise TryFiCommandError(f"TryFi has not reported a module for {pet.name}")
+            raise TryFiCommandError("TryFi has not reported a module for this collar")
         return pet.collar.module_id
 
     @staticmethod
@@ -278,7 +276,7 @@ class TryFiClient:
             raise TryFiError("TryFi's answer was not an object")
         data = body.get("data")
         if body.get("errors") and not data:
-            raise TryFiError(f"TryFi returned an error: {_messages(body)}")
+            raise TryFiError("TryFi returned an error for the data request")
         if not isinstance(data, dict):
             raise TryFiError("TryFi's answer had no data")
         return data, not body.get("errors")
@@ -292,7 +290,7 @@ class TryFiClient:
         # Any error is a refusal. TryFi answers one with the mutation's field
         # null beside the errors, so a data object is no sign of success.
         if body.get("errors"):
-            raise TryFiCommandError(f"TryFi refused the change: {_messages(body)}")
+            raise TryFiCommandError("TryFi refused the collar change")
         data = body.get("data")
         return data if isinstance(data, dict) else {}
 
@@ -319,12 +317,11 @@ class TryFiClient:
                 return await response.json(content_type=None)
         except TryFiError:
             raise
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise TryFiConnectionError(f"TryFi could not be reached: {err!r}") from err
-
-
-def _messages(body: JSON) -> str:
-    return "; ".join(
-        str(error.get("message", error)) if isinstance(error, dict) else str(error)
-        for error in body.get("errors") or []
-    )
+        # URLs, request details and response text can carry private data.
+        # Suppress their exception context as well as their message.
+        except TimeoutError:
+            raise TryFiConnectionError("The TryFi request timed out") from None
+        except aiohttp.ClientError:
+            raise TryFiConnectionError("The TryFi HTTP request failed") from None
+        except ValueError:
+            raise TryFiConnectionError("TryFi returned an invalid response") from None
