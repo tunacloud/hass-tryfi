@@ -10,6 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from .api import TryFiAuthError, TryFiError, async_connect
 from .const import CONF_PASSWORD, CONF_USERNAME, DOMAIN, PLATFORMS, account_id
 from .coordinator import TryFiConfigEntry, TryFiDataUpdateCoordinator
+from .walk_history import WalkHistoryStore
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> bool:
@@ -33,6 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> boo
 
     _async_adopt_unique_id(hass, entry, client.user_id)
     coordinator = TryFiDataUpdateCoordinator(hass, entry, client)
+    await coordinator.async_restore_walk_history()
     # Signing in has just read every pet and base, so hand that over rather
     # than fetching the whole account a second time straight away.
     coordinator.async_set_updated_data(client)
@@ -50,6 +52,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> bo
         # depend on the session having been made inside setup.
         entry.runtime_data.client.detach()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> None:
+    """Forget the account's saved completed walks when it is removed."""
+    await WalkHistoryStore(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(

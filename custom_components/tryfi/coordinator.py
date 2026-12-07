@@ -19,6 +19,7 @@ from .const import (
     DOMAIN,
     MIN_POLLING_RATE,
 )
+from .walk_history import WalkHistoryStore
 
 LOGGER = logging.getLogger(__package__)
 
@@ -58,6 +59,11 @@ class TryFiDataUpdateCoordinator(DataUpdateCoordinator[TryFiClient]):
             update_interval=timedelta(seconds=polling_rate(entry)),
         )
         self.client = client
+        self._walk_history = WalkHistoryStore(hass, entry.entry_id)
+
+    async def async_restore_walk_history(self) -> None:
+        """Restore completed walks before Home Assistant adds the entities."""
+        await self._walk_history.async_restore(self.client)
 
     async def _async_update_data(self) -> TryFiClient:
         try:
@@ -65,6 +71,7 @@ class TryFiDataUpdateCoordinator(DataUpdateCoordinator[TryFiClient]):
         except TryFiError as first:
             LOGGER.debug("TryFi refresh failed (%s); signing in again", first)
             await self._async_sign_in_and_retry()
+        await self._walk_history.async_update(self.client)
         self._async_remove_stale_devices()
         return self.client
 

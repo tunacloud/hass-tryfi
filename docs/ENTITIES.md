@@ -86,7 +86,11 @@ Enable any of them from the device page. Entities that already existed before
   `no_recent_walk` when a successful feed contains no usable completed walk
   and there is no prior reading, or `unavailable` when the feed fails before
   a walk is known. The sensor is `unknown` until a completed walk is known.
-  The retained reading is held in memory until the integration reloads.
+  Home Assistant stores the most recent completed walk locally so it survives
+  restarts and reloads. If the initial feed fails, omits the saved walk, or
+  returns an older one, the sensor displays the saved result as `retained`.
+  The saved data contains the completion time and the optional start time and
+  distance. Removing the integration entry clears its saved walk history.
 
 ## Moving from 0.0.x: states that changed
 
