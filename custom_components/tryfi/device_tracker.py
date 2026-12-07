@@ -28,6 +28,10 @@ async def async_setup_entry(
 
 
 class TryFiPetTracker(TryFiPetEntity, TrackerEntity):
+    # This operational timestamp changes on every successful poll, even
+    # while the collar's position stands still.
+    _unrecorded_attributes = frozenset({"location_last_success_at"})
+
     # Battery is not reported here: battery_level on a tracker is unsupported
     # from 2027.7, and the collar battery already has its own sensor.
 
@@ -58,14 +62,20 @@ class TryFiPetTracker(TryFiPetEntity, TrackerEntity):
         return self.pet.longitude
 
     @property
-    def extra_state_attributes(self) -> dict[str, str] | None:
+    def extra_state_attributes(self) -> dict[str, str]:
         pet = self.pet
-        if pet.position_timestamp is None or pet.position_timestamp_source is None:
-            return None
-        return {
-            "position_timestamp": pet.position_timestamp.isoformat(),
-            "position_timestamp_source": pet.position_timestamp_source,
-        }
+        attributes = {"location_status": pet.location_status}
+        if pet.location_last_success_at is not None:
+            attributes["location_last_success_at"] = (
+                pet.location_last_success_at.isoformat()
+            )
+        if (
+            pet.position_timestamp is not None
+            and pet.position_timestamp_source is not None
+        ):
+            attributes["position_timestamp"] = pet.position_timestamp.isoformat()
+            attributes["position_timestamp_source"] = pet.position_timestamp_source
+        return attributes
 
     @property
     def source_type(self) -> SourceType:

@@ -31,6 +31,7 @@ async def async_connect(
     *,
     auto_cleanup: bool = True,
     load_walk_history: bool = True,
+    walk_follow_up: bool = False,
 ) -> TryFiClient:
     """Sign in and read the account, on a session of the account's own.
 
@@ -41,7 +42,7 @@ async def async_connect(
     rather than relying on what a failed setup does with it.
     """
     session = async_create_clientsession(hass, auto_cleanup=auto_cleanup)
-    client = TryFiClient(session, username, password)
+    client = TryFiClient(session, username, password, walk_follow_up=walk_follow_up)
     try:
         await client.async_login()
         await client.async_refresh(load_walk_history=load_walk_history)

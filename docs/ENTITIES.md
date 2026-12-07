@@ -69,6 +69,13 @@ Enable any of them from the device page. Entities that already existed before
   activity-level last report. Both attributes are absent when there is no
   usable timestamp or fix. A failed location query retains the previous fix
   and its timestamp together.
+- **Location refresh** is separate from when the collar reported. The
+  tracker exposes `location_last_success_at` in ISO 8601 UTC after the first
+  complete, usable location response. `location_status` is `current` on a
+  successful refresh, including when Fi reports no fix, `retained` when a
+  failed refresh still has a previous fix, or `unavailable` when the refresh
+  fails without a previous fix. Failed refreshes leave the last success time
+  unchanged. The live success time is excluded from Recorder attributes.
 - **Completed walk history** is checked at setup and at most once every 15
   minutes per pet during regular polling. The query uses Fi's recent feed
   with a 10-second timeout. The timestamp sensor uses Fi's walk end time in
@@ -79,7 +86,23 @@ Enable any of them from the device page. Entities that already existed before
   `no_recent_walk` when a successful feed contains no usable completed walk
   and there is no prior reading, or `unavailable` when the feed fails before
   a walk is known. The sensor is `unknown` until a completed walk is known.
-  The retained reading is held in memory until the integration reloads.
+  Home Assistant stores the most recent completed walk locally so it survives
+  restarts and reloads. If the initial feed fails, omits the saved walk, or
+  returns an older one, the sensor displays the saved result as `retained`.
+  The saved data contains the completion time and the optional start time and
+  distance. Removing the integration entry clears its saved walk history.
+  Independently, `history_refresh_status` reports `current` when the latest
+  history request succeeded or `failed` when it failed. A successful request
+  may still leave a saved walk displayed. `history_last_checked_at` records
+  when that request finished. `first_observed_at` records when this client
+  first saw the displayed completion in Fi's feed during its current run.
+  A previously saved completion keeps its original meaning on restart and
+  has no new first-observation timestamp.
+  These timestamps are UTC, and absent until known. The interval from the
+  completion to first observation includes Fi's publishing delay and time
+  until a poll. Use walks that end while the integration is running when
+  measuring that delay. Recorder keeps first observation times and excludes
+  periodic check times.
 
 ## Moving from 0.0.x: states that changed
 

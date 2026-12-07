@@ -52,5 +52,6 @@ async def test_the_options_form_as_the_frontend_gets_it(
 ) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     fields = render(result["data_schema"])
-    assert [field["name"] for field in fields] == ["polling"]
+    assert [field["name"] for field in fields] == ["polling", "walk_follow_up"]
     assert fields[0]["default"] == 60
+    assert fields[1]["default"] is False

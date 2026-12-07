@@ -8,14 +8,25 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 
 from .api import TryFiAuthError, TryFiError, async_connect
-from .const import CONF_PASSWORD, CONF_USERNAME, DOMAIN, PLATFORMS, account_id
+from .const import (
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    CONF_WALK_FOLLOW_UP,
+    DOMAIN,
+    PLATFORMS,
+    account_id,
+)
 from .coordinator import TryFiConfigEntry, TryFiDataUpdateCoordinator
+from .walk_history import WalkHistoryStore
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> bool:
     try:
         client = await async_connect(
-            hass, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD]
+            hass,
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+            walk_follow_up=entry.options.get(CONF_WALK_FOLLOW_UP) is True,
         )
     except TryFiAuthError as err:
         # Starts the re-authentication flow, so a changed password asks for the
@@ -33,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> boo
 
     _async_adopt_unique_id(hass, entry, client.user_id)
     coordinator = TryFiDataUpdateCoordinator(hass, entry, client)
+    await coordinator.async_restore_walk_history()
     # Signing in has just read every pet and base, so hand that over rather
     # than fetching the whole account a second time straight away.
     coordinator.async_set_updated_data(client)
@@ -50,6 +62,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> bo
         # depend on the session having been made inside setup.
         entry.runtime_data.client.detach()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TryFiConfigEntry) -> None:
+    """Forget the account's saved completed walks when it is removed."""
+    await WalkHistoryStore(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(
@@ -90,5 +107,5 @@ def _async_adopt_unique_id(
 
 
 async def _async_reload_on_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply a new polling rate without a restart."""
+    """Apply new integration options without a restart."""
     await hass.config_entries.async_reload(entry.entry_id)
