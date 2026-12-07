@@ -18,6 +18,7 @@ PLATFORMS: Final = [
 CONF_USERNAME: Final = "username"
 CONF_PASSWORD: Final = "password"
 CONF_POLLING_RATE: Final = "polling"
+CONF_WALK_FOLLOW_UP: Final = "walk_follow_up"
 
 
 def account_id(username: str) -> str:

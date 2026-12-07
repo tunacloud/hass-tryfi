@@ -121,8 +121,9 @@ async def test_an_unreachable_cloud_at_startup_retries(
     assert not hass.config_entries.flow.async_progress()
 
 
+@pytest.mark.parametrize("walk_follow_up", [False, True])
 async def test_the_options_form_opens_and_applies_without_a_restart(
-    hass: HomeAssistant, entry: MockConfigEntry, loaded: FakeCloud
+    hass: HomeAssistant, entry: MockConfigEntry, loaded: FakeCloud, walk_follow_up: bool
 ) -> None:
     # Upstream #113: the form failed to open at all. #79 and #52: what it
     # saved was never read.
@@ -133,12 +134,14 @@ async def test_the_options_form_opens_and_applies_without_a_restart(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"polling": 300}
+        result["flow_id"], {"polling": 300, "walk_follow_up": walk_follow_up}
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"polling": 300}
+    assert entry.options == (
+        {"polling": 300, "walk_follow_up": True} if walk_follow_up else {"polling": 300}
+    )
     assert entry.state is ConfigEntryState.LOADED
     # Reloaded, so a new coordinator with the new interval.
     assert entry.runtime_data is not coordinator

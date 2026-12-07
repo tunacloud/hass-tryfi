@@ -9,6 +9,8 @@ service, blocked a thread on every request, and set no timeout on any of them
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from time import monotonic
 from typing import Any, Final
 
@@ -22,6 +24,8 @@ from .errors import (
     TryFiError,
 )
 from .models import (
+    ACTIVITY_REST,
+    ACTIVITY_WALK,
     JSON,
     MODE_LOST,
     MODE_NORMAL,
@@ -43,10 +47,43 @@ GRAPHQL_URL: Final = f"{HOST}/graphql"
 TIMEOUT: Final = aiohttp.ClientTimeout(total=30)
 WALK_HISTORY_INTERVAL: Final = 15 * 60
 WALK_HISTORY_TIMEOUT: Final = aiohttp.ClientTimeout(total=10)
+WALK_FOLLOW_UP_DELAY: Final = 2 * 60
 
 # Statuses TryFi could plausibly use for rejected credentials or an expired
 # session. pytryfi treated any non-2xx login as a failure before reading it.
 _AUTH_STATUSES: Final = frozenset({400, 401, 403})
+
+
+@dataclass(slots=True)
+class _WalkHistoryPoll:
+    """Track one pet's regular checks and optional early follow-up."""
+
+    last_check: float | None = None
+    activity: str | None = None
+    follow_up_due: float | None = None
+    follow_up_used: bool = False
+
+    def should_check(self, now: float, activity: str | None) -> bool:
+        if activity != ACTIVITY_REST:
+            self.follow_up_due = None
+        elif self.activity == ACTIVITY_WALK and not self.follow_up_used:
+            self.follow_up_due = now + WALK_FOLLOW_UP_DELAY
+        self.activity = activity
+
+        if self.last_check is None or now - self.last_check >= WALK_HISTORY_INTERVAL:
+            self.follow_up_used = False
+        elif self.follow_up_due is not None and now >= self.follow_up_due:
+            self.follow_up_used = True
+        else:
+            return False
+        self.last_check = now
+        self.follow_up_due = None
+        return True
+
+    def clear_activity(self) -> None:
+        """Require fresh activity after an interruption without resetting the budget."""
+        self.activity = None
+        self.follow_up_due = None
 
 
 class TryFiClient:
@@ -58,7 +95,12 @@ class TryFiClient:
     """
 
     def __init__(
-        self, session: aiohttp.ClientSession, username: str, password: str
+        self,
+        session: aiohttp.ClientSession,
+        username: str,
+        password: str,
+        *,
+        walk_follow_up: bool = False,
     ) -> None:
         self._session = session
         self._username = username
@@ -66,7 +108,8 @@ class TryFiClient:
         self.user_id: str | None = None
         self.pets: list[Pet] = []
         self.bases: list[Base] = []
-        self._walk_history_checked: dict[str, float] = {}
+        self._walk_follow_up = walk_follow_up
+        self._walk_polls: dict[str, _WalkHistoryPoll] = {}
         # Every pet and base id the account listed in the last refresh,
         # including pets skipped for having no collar. Something absent from
         # these has left the account; something merely unreadable has not.
@@ -115,10 +158,15 @@ class TryFiClient:
         for one pet keeps that pet's last readings, and cannot hide the
         others.
         """
-        data, complete = await self._query(queries.households())
-        households = dig(data, "currentUser", "userHouseholds")
-        if not isinstance(households, list):
-            raise TryFiError("TryFi's answer listed no households")
+        try:
+            data, complete = await self._query(queries.households())
+            households = dig(data, "currentUser", "userHouseholds")
+            if not isinstance(households, list):
+                raise TryFiError("TryFi's answer listed no households")
+        except TryFiError:
+            for poll in self._walk_polls.values():
+                poll.clear_activity()
+            raise
         previous = {pet.pet_id: pet for pet in self.pets}
         pets: list[Pet] = []
         bases: list[Base] = []
@@ -142,7 +190,9 @@ class TryFiClient:
                 pet = await self._read_pet(profile, previous)
                 if pet is not None:
                     if load_walk_history:
-                        await self._refresh_walk_history(pet, previous.get(pet_id))
+                        await self._refresh_walk_history(
+                            pet, previous.get(pet_id), complete=complete
+                        )
                     pets.append(pet)
             for raw in house_bases if isinstance(house_bases, list) else []:
                 try:
@@ -156,12 +206,12 @@ class TryFiClient:
         self.pets, self.bases = pets, bases
         self.listed_pet_ids, self.listed_base_ids = listed_pets, listed_bases
         self.listing_complete = complete
-        if complete:
-            self._walk_history_checked = {
-                pet_id: checked
-                for pet_id, checked in self._walk_history_checked.items()
-                if pet_id in listed_pets
-            }
+        observed_pets = {pet.pet_id for pet in pets} if load_walk_history else set()
+        for pet_id, poll in list(self._walk_polls.items()):
+            if complete and pet_id not in listed_pets:
+                del self._walk_polls[pet_id]
+            elif pet_id not in observed_pets:
+                poll.clear_activity()
 
     async def _read_pet(self, profile: JSON, previous: dict[str, Pet]) -> Pet | None:
         try:
@@ -191,15 +241,24 @@ class TryFiClient:
                     pet.carry_over(old, group)
         return pet
 
-    async def _refresh_walk_history(self, pet: Pet, previous: Pet | None) -> None:
+    async def _refresh_walk_history(
+        self, pet: Pet, previous: Pet | None, *, complete: bool
+    ) -> None:
         if previous is not None:
             pet.last_walk = previous.last_walk
             pet.walk_history_status = previous.walk_history_status
-        now = monotonic()
-        checked = self._walk_history_checked.get(pet.pet_id)
-        if checked is not None and now - checked < WALK_HISTORY_INTERVAL:
+            pet.history_refresh_status = previous.history_refresh_status
+            pet.history_last_checked_at = previous.history_last_checked_at
+            pet.walk_first_observed_at = previous.walk_first_observed_at
+        activity = (
+            pet.activity_type
+            if self._walk_follow_up and complete and pet.location_status == "current"
+            else None
+        )
+        poll = self._walk_polls.setdefault(pet.pet_id, _WalkHistoryPoll())
+        if not poll.should_check(monotonic(), activity):
             return
-        self._walk_history_checked[pet.pet_id] = now
+        last_walk = pet.last_walk
         try:
             data, complete = await self._query(
                 queries.walk_history(pet.pet_id), timeout=WALK_HISTORY_TIMEOUT
@@ -209,7 +268,15 @@ class TryFiClient:
             pet.take_walk_history(dig(data, "pet", "activityFeed", "activities"))
         except (TryFiError, TypeError):
             pet.walk_history_status = "retained" if pet.last_walk else "unavailable"
+            pet.history_refresh_status = "failed"
             LOGGER.debug("TryFi completed walk history could not be refreshed")
+        else:
+            pet.history_refresh_status = "current"
+        pet.history_last_checked_at = datetime.now(UTC)
+        if pet.last_walk is not None and (
+            last_walk is None or pet.last_walk.ended_at > last_walk.ended_at
+        ):
+            pet.walk_first_observed_at = pet.history_last_checked_at
 
     # Each answer is {"pet": {...}}; the parsers take what is inside.
     @staticmethod

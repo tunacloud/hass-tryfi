@@ -91,6 +91,18 @@ Enable any of them from the device page. Entities that already existed before
   returns an older one, the sensor displays the saved result as `retained`.
   The saved data contains the completion time and the optional start time and
   distance. Removing the integration entry clears its saved walk history.
+  Independently, `history_refresh_status` reports `current` when the latest
+  history request succeeded or `failed` when it failed. A successful request
+  may still leave a saved walk displayed. `history_last_checked_at` records
+  when that request finished. `first_observed_at` records when this client
+  first saw the displayed completion in Fi's feed during its current run.
+  A previously saved completion keeps its original meaning on restart and
+  has no new first-observation timestamp.
+  These timestamps are UTC, and absent until known. The interval from the
+  completion to first observation includes Fi's publishing delay and time
+  until a poll. Use walks that end while the integration is running when
+  measuring that delay. Recorder keeps first observation times and excludes
+  periodic check times.
 
 ## Moving from 0.0.x: states that changed
 

@@ -27,11 +27,17 @@ from custom_components.tryfi.client import client as client_module
 COLLARLESS = {"id": "pet-nano", "name": "Whiskers", "device": None}
 
 
-def _client(cloud: FakeCloud, password: str | None = None) -> TryFiClient:
+def _client(
+    cloud: FakeCloud,
+    password: str | None = None,
+    *,
+    walk_follow_up: bool = False,
+) -> TryFiClient:
     return TryFiClient(
         FakeSession(cloud),  # type: ignore[arg-type]
         "someone@example.com",
         cloud.password if password is None else password,
+        walk_follow_up=walk_follow_up,
     )
 
 
@@ -334,6 +340,11 @@ async def test_walk_history_is_throttled_and_isolated(
     pet = client.pets[0]
     assert pet.last_walk is None
     assert pet.walk_history_status == "unavailable"
+    assert pet.history_refresh_status == "failed"
+    assert pet.history_last_checked_at is not None
+    assert pet.history_last_checked_at.tzinfo is UTC
+    initial_check = pet.history_last_checked_at
+    assert pet.walk_first_observed_at is None
     cloud.walk_history_fails = False
     cloud.walk_activities = [
         {"__typename": "Walk", "end": "2026-11-10T03:40:00-05:00", "distance": 780},
@@ -344,6 +355,8 @@ async def test_walk_history_is_throttled_and_isolated(
     now += 899
     await client.async_refresh()
     assert cloud.requests.count("walk_history") == 1
+    assert client.pets[0].history_last_checked_at == initial_check
+    assert client.pets[0].history_refresh_status == "failed"
     now += 1
     await client.async_refresh()
     assert cloud.requests.count("walk_history") == 2
@@ -352,6 +365,10 @@ async def test_walk_history_is_throttled_and_isolated(
     assert walk.ended_at == datetime(2026, 11, 10, 8, 40, tzinfo=UTC)
     assert walk.distance_m == 780
     assert client.pets[0].walk_history_status == "current"
+    assert client.pets[0].history_refresh_status == "current"
+    first_observed = client.pets[0].walk_first_observed_at
+    assert first_observed is not None
+    assert first_observed == client.pets[0].history_last_checked_at
 
     now += 900
     cloud.walk_history_fails = True
@@ -360,6 +377,8 @@ async def test_walk_history_is_throttled_and_isolated(
     pet = client.pets[0]
     assert pet.last_walk == walk
     assert pet.walk_history_status == "retained"
+    assert pet.history_refresh_status == "failed"
+    assert pet.walk_first_observed_at == first_observed
     assert pet.steps["daily"] == cloud.daily_steps
 
     now += 900
@@ -368,6 +387,85 @@ async def test_walk_history_is_throttled_and_isolated(
     await client.async_refresh()
     assert client.pets[0].last_walk == walk
     assert client.pets[0].walk_history_status == "retained"
+    assert client.pets[0].history_refresh_status == "current"
+    assert client.pets[0].walk_first_observed_at == first_observed
+
+
+@pytest.mark.parametrize("follow_up", [False, True])
+async def test_walk_follow_up_is_opt_in_and_bounded(
+    cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch, follow_up: bool
+) -> None:
+    now = 0
+    monkeypatch.setattr(client_module, "monotonic", lambda: now)
+    cloud.location_mode = "walk"
+    client = _client(cloud, walk_follow_up=follow_up)
+    await client.async_login()
+    await client.async_refresh()
+
+    now = 60
+    cloud.location_mode = "rest"
+    await client.async_refresh()
+    now = 120
+    cloud.location_mode = "walk"
+    await client.async_refresh()
+    now = 180
+    cloud.location_mode = "rest"
+    await client.async_refresh()
+    # The rest→walk bounce canceled the first transition's early check.
+    assert cloud.requests.count("walk_history") == 1
+
+    now = 299
+    await client.async_refresh()
+    assert cloud.requests.count("walk_history") == 1
+    now = 300
+    cloud.walk_history_fails = True
+    await client.async_refresh()
+    expected = 2 if follow_up else 1
+    assert cloud.requests.count("walk_history") == expected
+
+    # Even a failed early attempt consumes the budget until a regular check.
+    cloud.walk_history_fails = False
+    now = 360
+    cloud.location_mode = "walk"
+    await client.async_refresh()
+    now = 420
+    cloud.location_mode = "rest"
+    await client.async_refresh()
+    now = 540
+    await client.async_refresh()
+    assert cloud.requests.count("walk_history") == expected
+    now = 1200 if follow_up else 900
+    await client.async_refresh()
+    assert cloud.requests.count("walk_history") == expected + 1
+
+
+@pytest.mark.parametrize("failure", ["location_fails", "graphql_errors"])
+async def test_a_gap_cancels_the_pending_walk_follow_up(
+    cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    now = 0
+    monkeypatch.setattr(client_module, "monotonic", lambda: now)
+    cloud.location_mode = "walk"
+    client = _client(cloud, walk_follow_up=True)
+    await client.async_login()
+    await client.async_refresh()
+
+    now = 60
+    cloud.location_mode = "rest"
+    await client.async_refresh()
+    now = 120
+    setattr(cloud, failure, True)
+    if failure == "graphql_errors":
+        with pytest.raises(TryFiError):
+            await client.async_refresh()
+        await client.async_login()
+    else:
+        await client.async_refresh()
+    setattr(cloud, failure, False)
+
+    now = 180
+    await client.async_refresh()
+    assert cloud.requests.count("walk_history") == 1
 
 
 async def test_rest_missing_is_unknown_and_zero_totals_are_zero(

@@ -47,10 +47,12 @@
     "step": {
       "init": {
         "data": {
-          "polling": "Polling interval"
+          "polling": "Polling interval",
+          "walk_follow_up": "Check walk history after walks"
         },
         "data_description": {
-          "polling": "Seconds between refreshes from TryFi. At least 60. Saving reloads the integration."
+          "polling": "Seconds between refreshes from TryFi. At least 60. Saving reloads the integration.",
+          "walk_follow_up": "Allow one extra walk history check after a reported walk ends, at the first regular poll at least two minutes later."
         }
       }
     }

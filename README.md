@@ -133,6 +133,7 @@ that sign in to a different account.
 | Option | Default | What it does |
 | --- | --- | --- |
 | Polling interval | 60 seconds | How often TryFi is asked for new readings. At least 60. Saving reloads the integration; entity ids and history are kept. |
+| Check walk history after walks | Off | Allow an early history check on the first regular poll at least two minutes after consecutive successful polls detect walking and then resting. Uses the existing poll schedule and allows one early attempt between regular history checks. |
 
 Versions before 0.1.0 defaulted to 10 seconds. Each poll is one request for the account and three per pet,
 and a collar reports far less often than that, so a faster poll mostly fetches the same answer

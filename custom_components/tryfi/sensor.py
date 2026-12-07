@@ -154,6 +154,7 @@ class PetLastCompletedWalkSensor(TryFiPetEntity, SensorEntity):
     """Completion time of the newest walk reported by Fi's activity feed."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _unrecorded_attributes = frozenset({"history_last_checked_at"})
 
     def __init__(self, coordinator: TryFiDataUpdateCoordinator, pet: Pet) -> None:
         super().__init__(coordinator, pet, "last-completed-walk", "last_completed_walk")
@@ -167,11 +168,19 @@ class PetLastCompletedWalkSensor(TryFiPetEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         pet = self.pet
         attributes: dict[str, Any] = {"history_status": pet.walk_history_status}
+        if pet.history_refresh_status is not None:
+            attributes["history_refresh_status"] = pet.history_refresh_status
+        if pet.history_last_checked_at is not None:
+            attributes["history_last_checked_at"] = (
+                pet.history_last_checked_at.isoformat()
+            )
         if walk := pet.last_walk:
             if walk.started_at is not None:
                 attributes["started_at"] = walk.started_at.isoformat()
             if walk.distance_m is not None:
                 attributes["distance_m"] = walk.distance_m
+            if pet.walk_first_observed_at is not None:
+                attributes["first_observed_at"] = pet.walk_first_observed_at.isoformat()
         return attributes
 
 

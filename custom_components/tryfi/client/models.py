@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ PERIODS = ("daily", "weekly", "monthly")
 MODE_NORMAL = "NORMAL"
 MODE_LOST = "LOST_DOG"
 ACTIVITY_WALK = "OngoingWalk"
+ACTIVITY_REST = "OngoingRest"
 
 JSON = dict[str, Any]
 
@@ -225,6 +226,9 @@ class Pet:
     nap_s: dict[str, int | None] = field(default_factory=dict)
     last_walk: CompletedWalk | None = None
     walk_history_status: str = "unavailable"
+    history_refresh_status: Literal["current", "failed"] | None = None
+    history_last_checked_at: datetime | None = None
+    walk_first_observed_at: datetime | None = None
 
     @classmethod
     def from_profile(cls, profile: JSON) -> Pet:

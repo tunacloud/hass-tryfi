@@ -23,6 +23,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -37,6 +38,7 @@ from .const import (
     CONF_PASSWORD,
     CONF_POLLING_RATE,
     CONF_USERNAME,
+    CONF_WALK_FOLLOW_UP,
     DEFAULT_POLLING_RATE,
     DOMAIN,
     MIN_POLLING_RATE,
@@ -228,7 +230,7 @@ class TryFiConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class OptionsFlowHandler(OptionsFlow):
-    """Change how often TryFi is polled.
+    """Change TryFi polling and walk follow-up options.
 
     Takes no config entry: core provides self.config_entry, and assigning it
     here, as upstream did, now fails (upstream sbabcock23/hass-tryfi#113).
@@ -239,9 +241,12 @@ class OptionsFlowHandler(OptionsFlow):
     ) -> ConfigFlowResult:
         if user_input is not None:
             # Saving triggers the entry's update listener, which reloads it.
-            return self.async_create_entry(
-                data={CONF_POLLING_RATE: int(user_input[CONF_POLLING_RATE])}
-            )
+            options: dict[str, Any] = {
+                CONF_POLLING_RATE: int(user_input[CONF_POLLING_RATE])
+            }
+            if user_input.get(CONF_WALK_FOLLOW_UP) is True:
+                options[CONF_WALK_FOLLOW_UP] = True
+            return self.async_create_entry(data=options)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -249,6 +254,11 @@ class OptionsFlowHandler(OptionsFlow):
                     vol.Required(
                         CONF_POLLING_RATE, default=polling_rate(self.config_entry)
                     ): _POLLING,
+                    vol.Optional(
+                        CONF_WALK_FOLLOW_UP,
+                        default=self.config_entry.options.get(CONF_WALK_FOLLOW_UP)
+                        is True,
+                    ): BooleanSelector(),
                 }
             ),
         )
