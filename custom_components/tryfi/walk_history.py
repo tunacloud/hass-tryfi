@@ -44,7 +44,11 @@ def _decode_walk(value: object) -> CompletedWalk | None:
     if start is not None and start > end:
         start = None
     distance = value.get("distance_m")
-    if type(distance) not in (int, float) or not 0 <= distance < float("inf"):
+    if (
+        not isinstance(distance, (int, float))
+        or isinstance(distance, bool)
+        or not 0 <= distance < float("inf")
+    ):
         distance = None
     return CompletedWalk(start, end, distance)
 
@@ -78,9 +82,11 @@ class WalkHistoryStore:
                 for key, value in stored.items()
                 if (walk := _decode_walk(value)) is not None
             }
-        await self.async_update(client)
+        await self.async_update(client, restoring=True)
 
-    async def async_update(self, client: TryFiClient) -> None:
+    async def async_update(
+        self, client: TryFiClient, *, restoring: bool = False
+    ) -> None:
         """Prefer live results at least as recent as the last known walk."""
         # An empty or partial account listing cannot prove that a collar is gone.
         walks = self._walks.copy()
@@ -97,6 +103,15 @@ class WalkHistoryStore:
             if saved is not None and (walk is None or saved.ended_at > walk.ended_at):
                 walk = pet.last_walk = saved
                 pet.walk_history_status = "retained"
+                pet.walk_first_observed_at = None
+            elif (
+                restoring
+                and saved is not None
+                and walk is not None
+                and saved.ended_at == walk.ended_at
+            ):
+                # Reconfirming a known completion at startup is not a new observation.
+                pet.walk_first_observed_at = None
             if walk is not None:
                 walks[key] = walk
 

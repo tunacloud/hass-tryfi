@@ -31,8 +31,8 @@ def _storage_key(entry: MockConfigEntry) -> str:
     return f"tryfi.{entry.entry_id}.walk_history"
 
 
-@pytest.mark.parametrize("initial_feed", ["failure", "empty", "older"])
-async def test_cold_start_prefers_saved_walk_to_unconfirmed_history(
+@pytest.mark.parametrize("initial_feed", ["failure", "empty", "older", "same"])
+async def test_cold_start_preserves_saved_walk_without_reobserving_it(
     hass: HomeAssistant,
     entry: MockConfigEntry,
     cloud: FakeCloud,
@@ -46,12 +46,20 @@ async def test_cold_start_prefers_saved_walk_to_unconfirmed_history(
         cloud.walk_activities = [
             {**WALK, "start": "2026-11-10T06:00:00Z", "end": "2026-11-10T06:20:00Z"}
         ]
+    if initial_feed == "same":
+        cloud.walk_activities = [WALK]
 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     sensor = hass.states.get(ENTITY)
     assert sensor.state == SAVED_WALK["ended_at"]
-    assert sensor.attributes["history_status"] == "retained"
+    assert sensor.attributes["history_status"] == (
+        "current" if initial_feed == "same" else "retained"
+    )
+    assert sensor.attributes["history_refresh_status"] == (
+        "failed" if initial_feed == "failure" else "current"
+    )
+    assert "first_observed_at" not in sensor.attributes
     assert sensor.attributes["started_at"] == SAVED_WALK["started_at"]
     assert sensor.attributes["distance_m"] == SAVED_WALK["distance_m"]
 
@@ -73,6 +81,7 @@ async def test_newer_walk_is_saved_on_poll_and_used_after_reload(
     cloud.walk_activities = [{"__typename": "Walk", "end": "2026-11-10T09:00:00Z"}]
     monkeypatch.setattr(client_module, "monotonic", lambda: 1800.0)
     await entry.runtime_data.async_refresh()
+    assert "first_observed_at" in hass.states.get(ENTITY).attributes
     assert hass_storage[storage_key]["data"] == {
         PET_KEY: {
             "ended_at": "2026-11-10T09:00:00+00:00",

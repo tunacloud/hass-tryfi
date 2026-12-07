@@ -69,7 +69,10 @@ class TryFiPetTracker(TryFiPetEntity, TrackerEntity):
             attributes["location_last_success_at"] = (
                 pet.location_last_success_at.isoformat()
             )
-        if pet.position_timestamp is not None and pet.position_timestamp_source is not None:
+        if (
+            pet.position_timestamp is not None
+            and pet.position_timestamp_source is not None
+        ):
             attributes["position_timestamp"] = pet.position_timestamp.isoformat()
             attributes["position_timestamp_source"] = pet.position_timestamp_source
         return attributes

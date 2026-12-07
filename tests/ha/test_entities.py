@@ -375,7 +375,9 @@ async def test_tracker_location_refresh_keeps_collar_time_separate(
     entity_id = "device_tracker.biscuit_tracker"
     current = hass.states.get(entity_id)
     assert current.attributes["location_status"] == "current"
-    last_success = datetime.fromisoformat(current.attributes["location_last_success_at"])
+    last_success = datetime.fromisoformat(
+        current.attributes["location_last_success_at"]
+    )
     assert last_success.utcoffset() == timedelta(0)
 
     loaded.location_fails = True
@@ -395,9 +397,10 @@ async def test_tracker_location_refresh_keeps_collar_time_separate(
     await _advance(hass, freezer)
     refreshed = hass.states.get(entity_id)
     assert refreshed.attributes["location_status"] == "current"
-    assert refreshed.attributes["position_timestamp"] == current.attributes[
-        "position_timestamp"
-    ]
+    assert (
+        refreshed.attributes["position_timestamp"]
+        == current.attributes["position_timestamp"]
+    )
     assert (
         datetime.fromisoformat(refreshed.attributes["location_last_success_at"])
         == datetime.now(UTC)
