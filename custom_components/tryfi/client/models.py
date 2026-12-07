@@ -209,6 +209,8 @@ class Pet:
     longitude: float | None = None
     position_timestamp: datetime | None = None
     position_timestamp_source: str | None = None
+    location_last_success_at: datetime | None = None
+    location_status: str = "unavailable"
     activity_start: datetime | None = None
     place_name: str | None = None
     place_address: str | None = None
@@ -253,7 +255,10 @@ class Pet:
 
     def take_location(self, activity: JSON) -> None:
         activity = obj(activity)
-        self.activity_type = activity["__typename"]
+        activity_type = activity.get("__typename")
+        if not isinstance(activity_type, str) or not activity_type:
+            raise TypeError("expected an ongoing activity type")
+        self.activity_type = activity_type
         self.area_name = activity.get("areaName")
         point_time = None
         try:
@@ -298,6 +303,8 @@ class Pet:
             self.place_address = place.get("address")
         else:
             self.place_name = self.place_address = None
+        self.location_last_success_at = datetime.now(UTC)
+        self.location_status = "current"
 
     def take_activity(self, summary: JSON) -> None:
         # Distance in metres. Each period on its own, so one TryFi leaves out
@@ -358,6 +365,12 @@ class Pet:
         """Keep the previous refresh's readings for a group whose query failed."""
         for name in _GROUPS[group]:
             setattr(self, name, getattr(previous, name))
+        if (
+            group == "location"
+            and self.latitude is not None
+            and self.longitude is not None
+        ):
+            self.location_status = "retained"
 
 
 _GROUPS = {
@@ -368,6 +381,7 @@ _GROUPS = {
         "longitude",
         "position_timestamp",
         "position_timestamp_source",
+        "location_last_success_at",
         "activity_start",
         "place_name",
         "place_address",

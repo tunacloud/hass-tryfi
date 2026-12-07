@@ -290,7 +290,38 @@ async def test_a_failed_group_on_a_new_pet_is_simply_absent(cloud: FakeCloud) ->
     cloud.location_fails = True
     pet = (await _signed_in(cloud)).pets[0]
     assert pet.latitude is None
+    assert pet.location_status == "unavailable"
+    assert pet.location_last_success_at is None
     assert pet.steps["daily"] == 4321
+
+
+@pytest.mark.parametrize("bad_reply", ["partial", "null_activity_type"])
+async def test_unusable_location_response_does_not_advance_last_success(
+    cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch, bad_reply: str
+) -> None:
+    client = await _signed_in(cloud)
+    previous = client.pets[0]
+    cloud.location_mode = "walk"
+    original = cloud.query
+
+    def query(text: str) -> FakeResponse:
+        response = original(text)
+        if "ongoingActivity" in text:
+            if bad_reply == "partial":
+                response._body["errors"] = [{"message": "Incomplete query"}]
+            else:
+                response._body["data"]["pet"]["ongoingActivity"]["__typename"] = None
+        return response
+
+    monkeypatch.setattr(cloud, "query", query)
+    await client.async_refresh()
+    pet = client.pets[0]
+    assert pet.latitude == previous.latitude
+    assert pet.longitude == previous.longitude
+    assert pet.position_timestamp == previous.position_timestamp
+    assert pet.position_timestamp_source == previous.position_timestamp_source
+    assert pet.location_status == "retained"
+    assert pet.location_last_success_at == previous.location_last_success_at
 
 
 async def test_walk_history_is_throttled_and_isolated(

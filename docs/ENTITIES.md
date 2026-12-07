@@ -69,6 +69,13 @@ Enable any of them from the device page. Entities that already existed before
   activity-level last report. Both attributes are absent when there is no
   usable timestamp or fix. A failed location query retains the previous fix
   and its timestamp together.
+- **Location refresh** is separate from when the collar reported. The
+  tracker exposes `location_last_success_at` in ISO 8601 UTC after the first
+  complete, usable location response. `location_status` is `current` on a
+  successful refresh, including when Fi reports no fix, `retained` when a
+  failed refresh still has a previous fix, or `unavailable` when the refresh
+  fails without a previous fix. Failed refreshes leave the last success time
+  unchanged. The live success time is excluded from Recorder attributes.
 - **Completed walk history** is checked at setup and at most once every 15
   minutes per pet during regular polling. The query uses Fi's recent feed
   with a 10-second timeout. The timestamp sensor uses Fi's walk end time in

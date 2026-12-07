@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -365,7 +365,44 @@ async def test_tracker_without_a_fix_is_unknown_not_an_error(
     assert state.state == STATE_UNKNOWN
     assert "latitude" not in state.attributes
     assert "position_timestamp" not in state.attributes
+    assert state.attributes["location_status"] == "current"
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_tracker_location_refresh_keeps_collar_time_separate(
+    hass: HomeAssistant, loaded: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    entity_id = "device_tracker.biscuit_tracker"
+    current = hass.states.get(entity_id)
+    assert current.attributes["location_status"] == "current"
+    last_success = datetime.fromisoformat(current.attributes["location_last_success_at"])
+    assert last_success.utcoffset() == timedelta(0)
+
+    loaded.location_fails = True
+    await _advance(hass, freezer)
+    retained = hass.states.get(entity_id)
+    assert retained.attributes["location_status"] == "retained"
+    for key in (
+        "latitude",
+        "longitude",
+        "position_timestamp",
+        "position_timestamp_source",
+        "location_last_success_at",
+    ):
+        assert retained.attributes[key] == current.attributes[key]
+
+    loaded.location_fails = False
+    await _advance(hass, freezer)
+    refreshed = hass.states.get(entity_id)
+    assert refreshed.attributes["location_status"] == "current"
+    assert refreshed.attributes["position_timestamp"] == current.attributes[
+        "position_timestamp"
+    ]
+    assert (
+        datetime.fromisoformat(refreshed.attributes["location_last_success_at"])
+        == datetime.now(UTC)
+        > last_success
+    )
 
 
 async def test_a_collar_reporting_less_shows_unknown_not_errors(
